@@ -135,3 +135,31 @@ func TestGetFilterObjectClass(t *testing.T) {
 		t.Errorf("GetFilterObjectClass failed")
 	}
 }
+
+func TestGetFilterObjectClassCompound(t *testing.T) {
+	cases := []struct {
+		filter string
+		want   string
+	}{
+		{"(|(objectClass=user)(objectClass=computer))", ""},
+		{"(|(objectClass=computer)(objectClass=user))", ""},
+		{"(&(|(objectClass=user)(objectClass=inetOrgPerson)(objectClass=computer))(sAMAccountName=jdoe))", ""},
+		{"(|(objectClass=user)(objectClass=User))", "user"},
+		{"(|(objectClass=user)(cn=jdoe))", ""},
+		{"(&(|(objectClass=user)(objectClass=User))(sAMAccountName=jdoe))", "user"},
+		{"(&(objectClass=user)(|(cn=a)(cn=b)))", "user"},
+		{"(!(objectClass=user))", ""},
+		{"(&(objectClass=user)(!(objectClass=computer)))", "user"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.filter, func(t *testing.T) {
+			got, err := GetFilterObjectClass(tc.filter)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
