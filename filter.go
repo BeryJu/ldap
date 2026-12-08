@@ -382,27 +382,28 @@ func parseFilterObjectClass(f *ber.Packet) (string, error) {
 			}
 		}
 	case "Or":
-		for _, child := range f.Children {
+		mixed := false
+		for i, child := range f.Children {
 			subType, err := parseFilterObjectClass(child)
 			if err != nil {
 				return "", err
 			}
-			if len(subType) > 0 {
+			if i == 0 {
 				objectClass = subType
+			} else if subType != objectClass {
+				mixed = true
 			}
+		}
+		if mixed {
+			objectClass = ""
 		}
 	case "Not":
 		if len(f.Children) != 1 {
 			return "", errors.New("'not' filter must have only one child")
 		}
-		subType, err := parseFilterObjectClass(f.Children[0])
-		if err != nil {
+		if _, err := parseFilterObjectClass(f.Children[0]); err != nil {
 			return "", err
 		}
-		if len(subType) > 0 {
-			objectClass = subType
-		}
-
 	}
 	return strings.ToLower(objectClass), nil
 }
