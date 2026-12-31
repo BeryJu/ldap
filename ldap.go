@@ -183,8 +183,15 @@ type CompareRequest struct {
 	AVA []AttributeValueAssertion
 }
 type ExtendedRequest struct {
-	requestName  string
-	requestValue string
+	RequestName     string
+	RequestValue    []byte
+	HasRequestValue bool
+}
+
+type ExtendedResponse struct {
+	ResultCode       LDAPResultCode
+	ResponseValue    []byte
+	HasResponseValue bool
 }
 
 // Adds descriptions to an LDAP Response packet for debugging

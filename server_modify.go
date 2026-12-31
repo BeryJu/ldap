@@ -161,27 +161,28 @@ func HandleCompareRequest(req *ber.Packet, boundDN string, fns map[string]Compar
 	return resultCode
 }
 
-func HandleExtendedRequest(req *ber.Packet, boundDN string, fns map[string]Extender, conn net.Conn) (resultCode LDAPResultCode) {
-	if len(req.Children) != 1 && len(req.Children) != 2 {
-		return LDAPResultProtocolError
+func HandleExtendedRequest(req *ber.Packet, boundDN string, fns map[string]Extender, conn net.Conn) ExtendedResponse {
+	if len(req.Children) < 1 || len(req.Children) > 2 {
+		return ExtendedResponse{ResultCode: LDAPResultProtocolError}
 	}
-	name := ber.DecodeString(req.Children[0].Data.Bytes())
-	var val string
+	extReq := ExtendedRequest{
+		RequestName: ber.DecodeString(req.Children[0].Data.Bytes()),
+	}
 	if len(req.Children) == 2 {
-		val = ber.DecodeString(req.Children[1].Data.Bytes())
+		extReq.RequestValue = append([]byte(nil), req.Children[1].Data.Bytes()...)
+		extReq.HasRequestValue = true
 	}
-	extReq := ExtendedRequest{name, val}
 	fnNames := []string{}
 	for k := range fns {
 		fnNames = append(fnNames, k)
 	}
 	fn := routeFunc(boundDN, fnNames)
-	resultCode, err := fns[fn].Extended(boundDN, extReq, conn)
+	response, err := fns[fn].Extended(boundDN, extReq, conn)
 	if err != nil {
 		log.Printf("ExtendedFn Error %s", err.Error())
-		return LDAPResultOperationsError
+		return ExtendedResponse{ResultCode: LDAPResultOperationsError}
 	}
-	return resultCode
+	return response
 }
 
 func HandleAbandonRequest(req *ber.Packet, boundDN string, fns map[string]Abandoner, conn net.Conn) error {

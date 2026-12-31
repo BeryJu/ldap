@@ -96,6 +96,27 @@ func HandleBindRequest(req *ber.Packet, fns map[string]Binder, conn net.Conn) (r
 	}
 }
 
+func effectiveBindDN(req *ber.Packet) (string, bool) {
+	if len(req.Children) < 3 {
+		return "", false
+	}
+	bindDN, ok := req.Children[1].Value.(string)
+	if !ok {
+		return "", false
+	}
+	if bindDN != "" {
+		return bindDN, true
+	}
+	bindAuth := req.Children[2]
+	if bindAuth.Tag == LDAPBindAuthSASL && len(bindAuth.Children) > 1 {
+		credential := bindAuth.Children[1].Data.String()
+		if strings.HasPrefix(credential, "dn:") {
+			return strings.TrimPrefix(credential, "dn:"), true
+		}
+	}
+	return "", true
+}
+
 func encodeBindResponse(messageID uint64, ldapResultCode LDAPResultCode) *ber.Packet {
 	responsePacket := ber.Encode(ber.ClassUniversal, ber.TypeConstructed, ber.TagSequence, nil, "LDAP Response")
 	responsePacket.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, messageID, "Message ID"))
