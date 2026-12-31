@@ -11,7 +11,10 @@ import (
 	ber "github.com/nmcclain/asn1-ber"
 )
 
-const TagResponseName uint8 = 0x8a
+const (
+	TagResponseName  uint8 = 0x8a
+	TagResponseValue uint8 = 11
+)
 
 type Binder interface {
 	Bind(req BindRequest, conn net.Conn) (LDAPResultCode, error)
@@ -38,7 +41,7 @@ type Abandoner interface {
 	Abandon(boundDN string, conn net.Conn) error
 }
 type Extender interface {
-	Extended(boundDN string, req ExtendedRequest, conn net.Conn) (LDAPResultCode, error)
+	Extended(boundDN string, req ExtendedRequest, conn net.Conn) (ExtendedResponse, error)
 }
 type Unbinder interface {
 	Unbind(boundDN string, conn net.Conn) (LDAPResultCode, error)
@@ -290,9 +293,10 @@ handler:
 
 		case ApplicationBindRequest:
 			server.Stats.countBinds(1)
+			boundDN = ""
 			ldapResultCode := HandleBindRequest(req, server.BindFns, conn)
 			if ldapResultCode == LDAPResultSuccess {
-				boundDN, ok = req.Children[1].Value.(string)
+				boundDN, ok = effectiveBindDN(req)
 				if !ok {
 					log.Printf("Malformed Bind DN")
 					break handler
@@ -345,8 +349,8 @@ handler:
 					break
 				}
 			}
-			ldapResultCode := HandleExtendedRequest(req, boundDN, server.ExtendedFns, conn)
-			responsePacket := encodeLDAPResponse(messageID, ApplicationExtendedResponse, ldapResultCode, LDAPResultCodeMap[ldapResultCode])
+			response := HandleExtendedRequest(req, boundDN, server.ExtendedFns, conn)
+			responsePacket := encodeExtendedResponse(messageID, response)
 			if err = sendPacket(conn, responsePacket); err != nil {
 				log.Printf("sendPacket error %s", err.Error())
 				break handler
@@ -442,6 +446,23 @@ func encodeLDAPResponse(messageID uint64, responseType uint8, ldapResultCode LDA
 	return responsePacket
 }
 
+func encodeExtendedResponse(messageID uint64, response ExtendedResponse) *ber.Packet {
+	responsePacket := ber.Encode(ber.ClassUniversal, ber.TypeConstructed, ber.TagSequence, nil, "LDAP Response")
+	responsePacket.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, messageID, "Message ID"))
+	extended := ber.Encode(ber.ClassApplication, ber.TypeConstructed, ApplicationExtendedResponse, nil, ApplicationMap[ApplicationExtendedResponse])
+	extended.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagEnumerated, uint64(response.ResultCode), "resultCode: "))
+	extended.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", "matchedDN: "))
+	extended.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, LDAPResultCodeMap[response.ResultCode], "errorMessage: "))
+	if response.ResultCode == LDAPResultSuccess && response.HasResponseValue {
+		extended.AppendChild(ber.NewString(
+			ber.ClassContext, ber.TypePrimitive, TagResponseValue,
+			string(response.ResponseValue), "responseValue: ",
+		))
+	}
+	responsePacket.AppendChild(extended)
+	return responsePacket
+}
+
 type defaultHandler struct{}
 
 func (h defaultHandler) Bind(request BindRequest, conn net.Conn) (LDAPResultCode, error) {
@@ -476,8 +497,8 @@ func (h defaultHandler) Abandon(boundDN string, conn net.Conn) error {
 	return nil
 }
 
-func (h defaultHandler) Extended(boundDN string, req ExtendedRequest, conn net.Conn) (LDAPResultCode, error) {
-	return LDAPResultProtocolError, nil
+func (h defaultHandler) Extended(boundDN string, req ExtendedRequest, conn net.Conn) (ExtendedResponse, error) {
+	return ExtendedResponse{ResultCode: LDAPResultProtocolError}, nil
 }
 
 func (h defaultHandler) Unbind(boundDN string, conn net.Conn) (LDAPResultCode, error) {
